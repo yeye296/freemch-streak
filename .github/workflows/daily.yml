@@ -28,26 +28,31 @@ jobs:
           pip install --quiet playwright
           python -m playwright install chromium
 
-      - name: Optional sing-box proxy (NODE_LINK)
+      - name: 🛡️ 启动 Sing-Box 代理
         env:
           NODE_LINK: ${{ secrets.NODE_LINK }}
         run: |
-          if [ -z "$NODE_LINK" ]; then echo "no NODE_LINK, going direct"; exit 0; fi
-          bash <(wget -qO- https://main.ssss.nyc.mn/setup_proxy.sh) || true
-          if [ -f sing-box-config.json ]; then
-            jq 'if (.outbounds[0].transport // {}).type == "tcp" then del(.outbounds[0].transport) else . end' sing-box-config.json > /tmp/sb.json && mv /tmp/sb.json sing-box-config.json
-            nohup ./sing-box run -c sing-box-config.json > sing-box.log 2>&1 &
-            sleep 6
-            curl -x socks5://127.0.0.1:1080 -s --max-time 15 https://api.ipify.org || echo "(proxy self-check failed)"
+          if [ -z "$NODE_LINK" ]; then exit 0; fi
+          bash setup_proxy.sh
+          
+          echo "[INFO] 测试代理连接..."
+          if IP=$(curl -sf -m 15 --retry 2 --retry-delay 5 --retry-all-errors -x socks5://127.0.0.1:1080 https://api.ipify.org) && [ -n "$IP" ]; then
+              echo "PROXY_SERVER=socks5://127.0.0.1:1080" >> $GITHUB_ENV
+              IP_MASKED=$(echo "$IP" | sed 's/^[0-9]*\.[0-9]*\./xxx.xxx./')
+              echo "✅ Sing-Box 已启动，出口IP确认：$IP_MASKED"
+              exit 0
           else
-            echo "[WARN] sing-box config missing"; cat sing-box.log 2>/dev/null || true
+              echo "[ERROR] ❌ 代理连接失败"
+              echo "---- sing-box 日志 ----"
+              cat sing-box.log
+              exit 1
           fi
 
       - name: Claim streak
         env:
           FMCH_EMAIL: ${{ secrets.FMCH_EMAIL }}
           FMCH_PASSWORD: ${{ secrets.FMCH_PASSWORD }}
-          PROXY_SERVER: ${{ secrets.PROXY_SERVER }}
+          # PROXY_SERVER: ${{ secrets.PROXY_SERVER }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
         run: |
