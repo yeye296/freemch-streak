@@ -1,4 +1,4 @@
-name: FreeMcHosting daily streak
+name: FreeMcHosting Auto Claim
 
 on:
   workflow_dispatch:
@@ -6,27 +6,33 @@ on:
     - cron: '10 0 * * *'   # 00:10 UTC = 08:10 北京时间（GA 原生 schedule 常不触发，主用外部 cron-job.org 打 workflow_dispatch）
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   claim:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: System deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb xauth jq \
-            libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
-            libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 \
-            libasound2t64 libpango-1.0-0 libcairo2
+      - name: ⚙ 设置 Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
 
-      - name: Python deps
+      - name: 🛠️ 安装 Python 依赖
+        # shell: pwsh
         run: |
-          pip install --quiet playwright
-          python -m playwright install chromium
+          pip install seleniumbase pyautogui
+          seleniumbase install chromedriver
+
+      # - name: ⚙ 设置代理 (sing-box, 失败自动回退直连)
+      #   continue-on-error: true
+      #   shell: pwsh
+      #   env:
+      #     NODE_LINK: ${{ secrets.NODE_LINK }}
+      #   run: |
+      #     pwsh -NoProfile -ExecutionPolicy Bypass -File ./setup_proxy.ps1
 
       - name: 🛡️ 启动 Sing-Box 代理
         env:
@@ -55,8 +61,10 @@ jobs:
           # PROXY_SERVER: ${{ secrets.PROXY_SERVER }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          # PYTHONUTF8: "1"
+          # PYTHONIOENCODING: "utf-8"
         run: |
-          xvfb-run -a -s "-screen 0 1400x1000x24" python claim.py
+          xvfb-run -a -s "-screen 0 1400x1000x24" python app.py
 
       - name: Upload screenshot
         if: always()
@@ -69,3 +77,11 @@ jobs:
       - name: Cleanup
         if: always()
         run: pkill -f sing-box || true
+
+      # - name: 🧽 清理进程和临时文件
+      #   if: always()
+      #   shell: pwsh
+      #   run: |
+      #     Get-Process sing-box,chromedriver,chrome -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+      #     Remove-Item -Force -ErrorAction SilentlyContinue sing-box.exe, sing-box-config.json, sing-box.log, sing-box.err, *.zip, setup_proxy.ps1
+      #     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue sing-box-*-windows-amd64
